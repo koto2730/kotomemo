@@ -6,6 +6,7 @@
 #   windows-latest -> packagePortableExe (warp-packer) + packageMsi (jpackage)
 #   macos-latest   -> packageDmg          (jpackage; arm64 runner)
 #   ubuntu-latest  -> packageAppImage     (appimagetool wrapping app-image)
+#                     + packageDeb        (jpackage --type deb)
 #
 # Gradle's Foojay toolchain auto-downloads GraalVM CE 21 (compile) and
 # Oracle JDK 21 (jpackage runtime) on demand, so we do not need
@@ -43,8 +44,10 @@ jobs:
           # required-glibc floor on every runner image bump.
           - os: ubuntu-22.04
             label: linux
-            packageTasks: ":composeApp:packageAppImage"
-            artifactPath: composeApp/build/portable/kotomemo-*-x86_64.AppImage
+            packageTasks: ":composeApp:packageAppImage :composeApp:packageDeb"
+            artifactPath: |
+              composeApp/build/portable/kotomemo-*-x86_64.AppImage
+              composeApp/build/compose/binaries/main/deb/*.deb
     runs-on: ${{ matrix.os }}
     defaults:
       run:

@@ -37,8 +37,10 @@ jobs:
           # required-glibc floor on every runner image bump.
           - os: ubuntu-22.04
             label: linux
-            packageTasks: ":composeApp:packageAppImage"
-            artifactPath: composeApp/build/portable/kotomemo-*-x86_64.AppImage
+            packageTasks: ":composeApp:packageAppImage :composeApp:packageDeb"
+            artifactPath: |
+              composeApp/build/portable/kotomemo-*-x86_64.AppImage
+              composeApp/build/compose/binaries/main/deb/*.deb
     runs-on: ${{ matrix.os }}
     defaults:
       run:
