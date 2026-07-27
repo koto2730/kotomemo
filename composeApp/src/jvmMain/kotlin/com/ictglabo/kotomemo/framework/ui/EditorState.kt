@@ -166,7 +166,19 @@ class EditorState(
     ) {
         when (out) {
             is SendRequestCommand.Output.Failure -> {
-                sendStatus = "Send failed: ${out.message}"
+                // The status bar is the only place a failed send shows up, so
+                // fold in a snippet of the response body - "HTTP 400" alone
+                // gives no hint that e.g. the body template produced invalid
+                // JSON, which the server's error message usually says outright.
+                val bodySnippet = out.rawBody
+                    ?.replace(Regex("\\s+"), " ")
+                    ?.trim()
+                    ?.take(160)
+                sendStatus = if (bodySnippet.isNullOrEmpty()) {
+                    "Send failed: ${out.message}"
+                } else {
+                    "Send failed: ${out.message} - $bodySnippet"
+                }
             }
             is SendRequestCommand.Output.Success -> {
                 sendStatus = "Send OK (${out.status})"
