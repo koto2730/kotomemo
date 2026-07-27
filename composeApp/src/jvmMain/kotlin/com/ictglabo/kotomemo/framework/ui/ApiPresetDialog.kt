@@ -25,6 +25,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindow
@@ -137,6 +140,18 @@ private fun ApiPresetsTab(
     tokensText: String,
     onTokensChange: (String) -> Unit,
 ) {
+    // Focuses the Name field whenever the selected preset changes - most
+    // importantly right after "Add", so typing a name/URL works
+    // immediately instead of landing nowhere because no field has focus
+    // (which silently produced blank presets: the field never had focus,
+    // so keystrokes went nowhere and Save persisted the untouched stub).
+    val nameFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex in presets.indices) {
+            runCatching { nameFocusRequester.requestFocus() }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         Row(modifier = Modifier.fillMaxWidth().height(340.dp)) {
             PresetList(
@@ -166,6 +181,7 @@ private fun ApiPresetsTab(
                     headersText = headerDrafts[selectedIndex],
                     onUpdate = { presets[selectedIndex] = it },
                     onHeadersTextChange = { headerDrafts[selectedIndex] = it },
+                    nameFocusRequester = nameFocusRequester,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             } else {
@@ -271,6 +287,7 @@ private fun PresetForm(
     headersText: String,
     onUpdate: (ApiPreset) -> Unit,
     onHeadersTextChange: (String) -> Unit,
+    nameFocusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.verticalScroll(rememberScrollState())) {
@@ -278,7 +295,7 @@ private fun PresetForm(
             value = preset.name,
             onValueChange = { onUpdate(preset.copy(name = it)) },
             label = { Text("Name") },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().focusRequester(nameFocusRequester),
             singleLine = true,
         )
         Spacer(Modifier.height(6.dp))
