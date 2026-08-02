@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -96,24 +97,25 @@ private fun TabEditorLayer(state: EditorState, tab: TabState, selected: Boolean)
 
     BasicTextField(
         value = tab.fieldValue,
-        onValueChange = tab::applyText,
+        onValueChange = { state.applyTabValue(tab, it) },
         modifier = Modifier
             .fillMaxSize()
             .alpha(if (selected) 1f else 0f)
             .zIndex(if (selected) 1f else 0f)
             .focusProperties { canFocus = selected }
             .focusRequester(focusRequester)
+            .onFocusChanged { state.onEditorFocusChanged(tab, it.isFocused) }
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when {
                     // Esc-to-close for the Find/Replace bar lives on the
                     // window root (AppWindow), not here - see issue #15.
                     event.isCtrlPressed && event.key == Key.H -> {
-                        state.finder.toggleReplace()
+                        state.finder.toggleReplace(tab.fieldValue.selection)
                         true
                     }
                     event.isCtrlPressed && event.key == Key.F -> {
-                        state.finder.toggleFind()
+                        state.finder.toggleFind(tab.fieldValue.selection)
                         true
                     }
                     // Accept Ctrl+= as an alternative Zoom In on US
