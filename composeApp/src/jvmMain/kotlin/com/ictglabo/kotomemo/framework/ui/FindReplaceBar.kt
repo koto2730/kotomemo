@@ -123,6 +123,13 @@ fun FindReplaceBar(state: EditorState) {
                     append("Matches: ${finder.lastMatchCount}")
                 }
             }
+            // Surface scoping explicitly - without this, "Replace All"
+            // touching fewer matches than expected reads as a bug rather
+            // than the selection-only scope working as intended.
+            if (finder.scope != null) {
+                if (isNotEmpty()) append(" ")
+                append("(in selection)")
+            }
         }
         if (msg.isNotEmpty()) {
             Text(msg, style = MaterialTheme.typography.bodySmall)

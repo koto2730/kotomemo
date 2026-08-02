@@ -122,6 +122,61 @@ class EditorState(
 
     val current: TabState? get() = tabs.getOrNull(selectedIndex)
 
+    /**
+     * BasicTextField's onValueChange wrapper - routes every genuine user
+     * interaction (typing, click/drag selection, arrow-key navigation)
+     * through here so the Find/Replace scope can track the live
+     * selection instead of staying frozen at whatever was selected when
+     * the bar was opened. Only a *selection-only* change (no text edit)
+     * updates the scope: typing while a scope is active shouldn't drop
+     * it just because the caret also moved as a side effect of typing.
+     *
+     * This never sees Find/Replace's own selection changes
+     * (runFind/runReplaceOne/runReplaceAll mutate tab.fieldValue
+     * directly rather than going through onValueChange - Compose only
+     * invokes onValueChange for real input-system interaction, not a
+     * programmatic value= change), unlike kotoshelf's CodeMirror
+     * equivalent where the view's updateListener fires unconditionally
+     * and needs its own "was this our own dispatch" guard. It does,
+     * however, see spurious calls of its own: moving focus to the Find
+     * bar's query field blurs this BasicTextField, which fires
+     * onValueChange one or more times with the selection collapsed as a
+     * side effect of losing focus - not of the user deselecting
+     * anything. finder.armed (only set true once the editor regains
+     * real focus - see onEditorFocusChanged below) gates this so none of
+     * those blur-driven calls can touch scope.
+     */
+    fun applyTabValue(tab: TabState, newValue: TextFieldValue) {
+        val textChanged = newValue.text != tab.fieldValue.text
+        val selectionChanged = newValue.selection != tab.fieldValue.selection
+        tab.applyText(newValue)
+        if (finder.visible && finder.armed && !textChanged && selectionChanged) {
+            val sel = newValue.selection
+            finder.scope = if (sel.collapsed) null else sel.min until sel.max
+        }
+    }
+
+    /** Wired from EditorPane's Modifier.onFocusChanged on each tab's
+     * BasicTextField. Real focus landing back on the editor (as opposed
+     * to the Find/Replace bar's own fields) is the signal that arms live
+     * scope tracking in applyTabValue - see finder.armed for why a
+     * simple "skip the next call" flag wasn't reliable enough.
+     *
+     * Known remaining gap (tracked as a GitHub issue, not yet root-
+     * caused): after the scope clears once (e.g. clicking elsewhere to
+     * deselect) and armed is already true, making a brand new selection
+     * can still fail to re-populate finder.scope, leaving Replace All
+     * scoped to the whole document until the bar is closed and reopened.
+     * The initial "select before opening the bar, then Replace All"
+     * workflow this feature was requested for works correctly; this gap
+     * is specifically about re-scoping to a second selection made after
+     * the bar is already open. */
+    fun onEditorFocusChanged(tab: TabState, focused: Boolean) {
+        if (focused && tab === current) {
+            finder.armed = true
+        }
+    }
+
     init {
         newTab()
         appConfig = controller.loadConfig()
@@ -414,14 +469,21 @@ class EditorState(
 
     fun runFind() {
         val tab = current ?: return
+        val fullText = tab.fieldValue.text
+        val scope = finder.scope
+        val searchFrom = scope?.first ?: 0
+        val searchTo = scope?.let { it.last + 1 } ?: fullText.length
+        // Matches are found within the scoped substring, then offset back
+        // into full-document coordinates - the selection they drive has
+        // to land in the real document, not the substring.
         val matches = findMatchesCommand.execute(
             FindMatchesCommand.Input(
-                text = tab.fieldValue.text,
+                text = fullText.substring(searchFrom, searchTo),
                 query = finder.query,
                 regex = finder.regex,
                 caseSensitive = finder.caseSensitive,
             ),
-        )
+        ).map { IntRange(it.first + searchFrom, it.last + searchFrom) }
         finder.lastMatchCount = matches.size
         finder.lastReplaceCount = -1
         if (matches.isEmpty()) {
@@ -429,7 +491,11 @@ class EditorState(
             return
         }
         val cursor = tab.fieldValue.selection.max
-        val nextAfter = matches.firstOrNull { it.first >= cursor }
+        // A cursor outside the scope (e.g. right after opening Find with
+        // a fresh selection) shouldn't suppress every match; treat it as
+        // "start of scope" so the first match in range is still found.
+        val effectiveCursor = if (cursor < searchFrom || cursor > searchTo) searchFrom else cursor
+        val nextAfter = matches.firstOrNull { it.first >= effectiveCursor }
         val target = nextAfter ?: matches.first()
         finder.wrappedAround = nextAfter == null
         tab.fieldValue = tab.fieldValue.copy(
@@ -479,9 +545,32 @@ class EditorState(
 
     fun runReplaceAll() {
         val tab = current ?: return
+        val fullText = tab.fieldValue.text
+        val scope = finder.scope
+        if (scope == null) {
+            val r = replaceAllCommand.execute(
+                ReplaceAllCommand.Input(
+                    text = fullText,
+                    query = finder.query,
+                    replacement = finder.replacement,
+                    regex = finder.regex,
+                    caseSensitive = finder.caseSensitive,
+                ),
+            )
+            finder.lastReplaceCount = r.count
+            if (r.count > 0) {
+                tab.applyText(TextFieldValue(r.text, TextRange(0)))
+            }
+            return
+        }
+        // Scoped: replace only within the captured range, splice the
+        // result back in, and leave the (possibly resized) range
+        // selected so it's visible what was actually touched.
+        val from = scope.first
+        val to = scope.last + 1
         val r = replaceAllCommand.execute(
             ReplaceAllCommand.Input(
-                text = tab.fieldValue.text,
+                text = fullText.substring(from, to),
                 query = finder.query,
                 replacement = finder.replacement,
                 regex = finder.regex,
@@ -490,7 +579,10 @@ class EditorState(
         )
         finder.lastReplaceCount = r.count
         if (r.count > 0) {
-            tab.applyText(TextFieldValue(r.text, TextRange(0)))
+            val newText = fullText.substring(0, from) + r.text + fullText.substring(to)
+            val newScopeEnd = from + r.text.length
+            finder.scope = from until newScopeEnd
+            tab.applyText(TextFieldValue(newText, TextRange(from, newScopeEnd)))
         }
     }
 }

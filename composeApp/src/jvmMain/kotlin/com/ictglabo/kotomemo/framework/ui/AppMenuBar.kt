@@ -85,12 +85,12 @@ fun FrameWindowScope.AppMenuBar(state: EditorState, onExit: () -> Unit) {
             Item(
                 "Find…",
                 shortcut = KeyShortcut(Key.F, ctrl = true),
-                onClick = { state.finder.toggleFind() },
+                onClick = { state.finder.toggleFind(state.current?.fieldValue?.selection) },
             )
             Item(
                 "Replace…",
                 shortcut = KeyShortcut(Key.H, ctrl = true),
-                onClick = { state.finder.toggleReplace() },
+                onClick = { state.finder.toggleReplace(state.current?.fieldValue?.selection) },
             )
         }
         Menu("View", mnemonic = 'V') {
